@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -16,8 +16,10 @@ import { downloadExportFile, getExportPreview } from '../../services/exportServi
 import { ExportPreview } from './ExportPreview';
 import { ExportTypeCard } from './ExportTypeCard';
 import { ImageCardPreview } from './ImageCardPreview';
+import { InstagramCaptionEditor } from './InstagramCaptionEditor';
 import { PdfExportPreview } from './PdfExportPreview';
 import { ShareExport } from './ShareExport';
+import { defaultInstagramCaption, instagramPhotoOptions } from './instagram';
 import {
     ExportKind,
     ExportOptions,
@@ -36,6 +38,7 @@ interface Props {
 const KIND_COPY: Record<ExportKind, { title: string; action: string }> = {
     pdf: { title: 'PDF 추억책', action: 'PDF 추억책 만들기' },
     cards: { title: '이미지 카드', action: '이미지 카드 만들기' },
+    instagram: { title: '인스타그램 게시물', action: '게시물 ZIP 만들기' },
     share: { title: '웹 공유 링크', action: '공유 링크 만들기' },
     video: { title: '슬라이드쇼 영상', action: '슬라이드쇼 만들기' },
     zip: { title: '전체 추억 ZIP', action: '백업 ZIP 만들기' },
@@ -55,10 +58,14 @@ export function ExportModal({ visible, note, onClose, mobile = false }: Props) {
     const [kind, setKind] = useState<ExportKind | null>(null);
     const [preview, setPreview] = useState<ExportPreviewData | null>(null);
     const [options, setOptions] = useState<ExportOptions | null>(null);
+    const [editedCaption, setEditedCaption] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
 
     const noteTitle = note?.analysis?.title || note?.generatedNote?.title || '완성된 추억 노트';
+    const previewOptions = kind === 'instagram' && options ? instagramPhotoOptions(options) : options;
+    const caption = editedCaption ?? (options ? defaultInstagramCaption(options.overrides) : '');
+    const missingInstagramPhoto = kind === 'instagram' && !previewOptions?.selectedPhotoIds.length;
 
     const loadPreview = async (photoSource: ExportPhotoSource, preserve?: ExportOptions | null) => {
         if (!note) return;
@@ -89,6 +96,7 @@ export function ExportModal({ visible, note, onClose, mobile = false }: Props) {
         setKind(null);
         setPreview(null);
         setOptions(null);
+        setEditedCaption(null);
         setError('');
         loadPreview('preferred');
     }, [visible, note?.id]);
@@ -98,12 +106,16 @@ export function ExportModal({ visible, note, onClose, mobile = false }: Props) {
     const changePhotoSource = (source: ExportPhotoSource) => loadPreview(source, options);
 
     const handleGenerate = async () => {
-        if (!note || !kind || kind === 'share' || !options) return;
+        if (!note || !kind || kind === 'share' || !previewOptions || missingInstagramPhoto) return;
         setLoading(true);
         setError('');
         try {
-            const filename = await downloadExportFile(kind, note.id, options);
-            Alert.alert('내보내기 완료', `${filename} 파일을 만들었습니다.`);
+            const outputOptions = kind === 'instagram' ? { ...previewOptions, caption } : previewOptions;
+            const filename = await downloadExportFile(kind, note.id, outputOptions);
+            Alert.alert(
+                '내보내기 완료',
+                kind === 'instagram' ? `${filename}\n압축을 풀어 JPG를 번호 순서대로 선택하고 캡션을 붙여넣으세요.` : `${filename} 파일을 만들었습니다.`,
+            );
         } catch (exportError: any) {
             const message = exportError?.message || '파일 생성에 실패했습니다.';
             setError(message);
@@ -113,19 +125,26 @@ export function ExportModal({ visible, note, onClose, mobile = false }: Props) {
         }
     };
 
-    const previewElement = useMemo(() => {
-        if (!kind || !preview || !options) return null;
+    const renderPreview = () => {
+        if (!kind || !preview || !previewOptions) return null;
         const common = {
             preview,
-            options,
+            options: previewOptions,
             onChange: setOptions,
             onPhotoSourceChange: changePhotoSource,
             mobile,
         };
         if (kind === 'pdf') return <PdfExportPreview {...common} />;
         if (kind === 'cards') return <ImageCardPreview {...common} />;
+        if (kind === 'instagram') {
+            return (
+                <ExportPreview kind="instagram" {...common}>
+                    <InstagramCaptionEditor caption={caption} onChange={setEditedCaption} onReset={() => setEditedCaption(null)} />
+                </ExportPreview>
+            );
+        }
         return <ExportPreview kind={kind} {...common} />;
-    }, [kind, preview, options, mobile]);
+    };
 
     return (
         <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
@@ -144,7 +163,7 @@ export function ExportModal({ visible, note, onClose, mobile = false }: Props) {
                         </TouchableOpacity>
                     </View>
 
-                    <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+                    <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps={kind === 'instagram' ? 'handled' : undefined}>
                         {!kind ? (
                             <View style={styles.menuSections}>
                                 <View style={styles.menuSection}>
@@ -157,6 +176,7 @@ export function ExportModal({ visible, note, onClose, mobile = false }: Props) {
                                         <ExportTypeCard kind="cards" icon="🖼️" title="이미지 카드" description="메신저와 블로그에서 쓰기 좋은 5장의 카드입니다." onPress={chooseKind} />
                                         <ExportTypeCard kind="share" icon="🔗" title="웹 공유 링크" description="가족과 지인이 읽기 전용 페이지로 감상합니다." onPress={chooseKind} />
                                     </View>
+                                    <ExportTypeCard kind="instagram" icon="📸" title="인스타그램 게시물" description="세로 JPG 카드 4장과 편집 가능한 캡션을 준비합니다." onPress={chooseKind} />
                                 </View>
                                 <View style={styles.menuSection}>
                                     <Text style={styles.sectionHeading}>감상하기</Text>
@@ -175,7 +195,7 @@ export function ExportModal({ visible, note, onClose, mobile = false }: Props) {
                                 <Text style={styles.loadingText}>추억 노트를 준비하고 있습니다…</Text>
                             </View>
                         ) : (
-                            previewElement
+                            renderPreview()
                         )}
 
                         {error ? <Text style={styles.errorText}>{error}</Text> : null}
@@ -188,9 +208,13 @@ export function ExportModal({ visible, note, onClose, mobile = false }: Props) {
                             </TouchableOpacity>
                             {kind !== 'share' ? (
                                 <TouchableOpacity
-                                    style={[styles.primaryButton, loading && styles.buttonDisabled]}
+                                    style={[
+                                        styles.primaryButton,
+                                        kind === 'instagram' && mobile && styles.instagramPrimaryButtonMobile,
+                                        (loading || missingInstagramPhoto) && styles.buttonDisabled,
+                                    ]}
                                     onPress={handleGenerate}
-                                    disabled={loading || !options || !!error}
+                                    disabled={loading || !previewOptions || missingInstagramPhoto || !!error}
                                 >
                                     {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryButtonText}>{KIND_COPY[kind].action}</Text>}
                                 </TouchableOpacity>
@@ -229,6 +253,7 @@ const styles = StyleSheet.create({
     secondaryButton: { minHeight: 48, borderWidth: 1, borderColor: memoryColors.border, borderRadius: 11, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
     secondaryButtonText: { color: memoryColors.textMuted, fontSize: 14, fontWeight: '800' },
     primaryButton: { minHeight: 48, minWidth: 220, borderRadius: 11, backgroundColor: memoryColors.brand, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center' },
+    instagramPrimaryButtonMobile: { flex: 1, minWidth: 0, paddingHorizontal: 12 },
     primaryButtonText: { color: '#fff', fontSize: 14, fontWeight: '900' },
     buttonDisabled: { opacity: 0.55 },
 });

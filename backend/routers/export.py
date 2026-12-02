@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from services.export_service import (
+    INSTAGRAM_CAPTION_LIMIT,
     ExportDependencyError,
     ExportNotFoundError,
     ExportValidationError,
@@ -47,6 +48,10 @@ class ExportRequest(BaseModel):
     preset: Literal["portrait", "square", "landscape"] = "portrait"
     image_format: Literal["png", "jpeg"] = Field(default="png", alias="imageFormat")
     include_audio: bool = Field(default=False, alias="includeAudio")
+
+
+class InstagramExportRequest(ExportRequest):
+    caption: str = Field(default="", max_length=INSTAGRAM_CAPTION_LIMIT)
 
 
 class ShareRequest(BaseModel):
@@ -115,6 +120,23 @@ def export_cards(memory_id: str, payload: ExportRequest):
             _overrides(payload),
             payload.preset,
             payload.image_format,
+        )
+        return FileResponse(path, media_type="application/zip", filename=filename)
+    except Exception as exc:
+        _raise_http(exc)
+
+
+@router.post("/api/export/instagram/{memory_id}")
+def export_instagram(memory_id: str, payload: InstagramExportRequest):
+    try:
+        path, filename = generate_cards(
+            memory_id,
+            payload.template,
+            payload.photo_source,
+            payload.selected_photo_ids,
+            payload.cover_photo_id,
+            _overrides(payload),
+            instagram_caption=payload.caption,
         )
         return FileResponse(path, media_type="application/zip", filename=filename)
     except Exception as exc:

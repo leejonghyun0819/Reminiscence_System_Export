@@ -40,6 +40,7 @@ function filenameFromHeaders(response: Response, fallback: string): string {
 const EXPORT_META: Record<Exclude<ExportKind, 'share'>, { extension: string; mimeType: string }> = {
     pdf: { extension: 'pdf', mimeType: 'application/pdf' },
     cards: { extension: 'zip', mimeType: 'application/zip' },
+    instagram: { extension: 'zip', mimeType: 'application/zip' },
     video: { extension: 'mp4', mimeType: 'video/mp4' },
     zip: { extension: 'zip', mimeType: 'application/zip' },
 };
@@ -61,7 +62,7 @@ export async function downloadExportFile(
     options: ExportOptions,
 ): Promise<string> {
     const endpoint = apiUrl(`/api/export/${kind}/${encodeURIComponent(noteId)}`);
-    const fallback = `reminiscence_${Date.now()}.${EXPORT_META[kind].extension}`;
+    const fallback = `reminiscence_${kind === 'instagram' ? 'instagram_' : ''}${Date.now()}.${EXPORT_META[kind].extension}`;
 
     if (Platform.OS === 'web') {
         const response = await fetch(endpoint, {

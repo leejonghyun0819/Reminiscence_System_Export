@@ -176,6 +176,8 @@ def render_cards_fallback(
     width: int,
     height: int,
     image_format: str,
+    *,
+    for_instagram: bool = False,
 ) -> None:
     try:
         import pymupdf as fitz
@@ -212,8 +214,9 @@ def render_cards_fallback(
     for line in _lines(snapshot.get("title") or "제목 없는 추억", 17)[:2]:
         c.drawString(width * 0.08, y, line)
         y -= 68
-    c.setFont(_font(), 22)
-    c.drawString(width * 0.08, height * 0.07, f"{snapshot.get('yearEstimate') or '시기 미정'} · {snapshot.get('location') or '장소 미정'}")
+    if not for_instagram:
+        c.setFont(_font(), 22)
+        c.drawString(width * 0.08, height * 0.07, f"{snapshot.get('yearEstimate') or '시기 미정'} · {snapshot.get('location') or '장소 미정'}")
     c.showPage()
 
     # Card 2: scene
@@ -231,17 +234,19 @@ def render_cards_fallback(
     gallery_y = height * 0.08
     gallery_h = height * 0.31
     gallery_w = width * 0.26
-    for index, photo in enumerate(photo_paths[:3]):
+    memory_photos = (photo_paths[2:5] or photo_paths[:3]) if for_instagram else photo_paths[:3]
+    for index, photo in enumerate(memory_photos):
         _draw_image(c, photo, width * 0.07 + index * (gallery_w + width * 0.035), gallery_y, gallery_w, gallery_h)
     c.showPage()
 
-    # Card 4: unremembered
-    base("#edf7fb")
-    y = heading("기억나지 않는 것", width * 0.1, height * 0.7)
-    _draw_wrapped(c, snapshot.get("unremembered") or "기억나지 않는 부분도 이 기록의 한 조각입니다.", width * 0.1, y - 22, 31, 25, 42, 17)
-    c.showPage()
+    # The unremembered section is not part of the public-facing carousel.
+    if not for_instagram:
+        base("#edf7fb")
+        y = heading("기억나지 않는 것", width * 0.1, height * 0.7)
+        _draw_wrapped(c, snapshot.get("unremembered") or "기억나지 않는 부분도 이 기록의 한 조각입니다.", width * 0.1, y - 22, 31, 25, 42, 17)
+        c.showPage()
 
-    # Card 5: reflection
+    # Final card: reflection
     base("#fbf8f2")
     if cover:
         _draw_image(c, cover, width * 0.07, height * 0.15, width * 0.38, height * 0.7)

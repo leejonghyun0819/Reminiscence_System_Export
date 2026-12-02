@@ -16,6 +16,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import tempfile
 import time
 import uuid
 import zipfile
@@ -50,6 +51,8 @@ IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".bmp"}
 VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".m4v", ".avi", ".mkv"}
 GENERATED_MARKERS = ("_enhanced_", "_colorized_")
 TEXT_FIELDS = ("title", "sceneDescription", "remembered", "unremembered", "reflection")
+INSTAGRAM_CAPTION_LIMIT = 2200
+INSTAGRAM_CARD_NAMES = ("01-cover.jpg", "02-scene.jpg", "03-memory.jpg", "04-reflection.jpg")
 
 
 class ExportNotFoundError(Exception):
@@ -506,6 +509,14 @@ def generate_pdf(
     return output, f"{stem}.pdf"
 
 
+def _instagram_card_snapshot(snapshot: Dict[str, Any]) -> Dict[str, Any]:
+    card = dict(snapshot)
+    for field, limit in (("title", 32), ("sceneDescription", 160), ("remembered", 180), ("reflection", 160)):
+        text = str(card.get(field) or "").strip()
+        card[field] = f"{text[:limit - 1].rstrip()}…" if len(text) > limit else text
+    return card
+
+
 def generate_cards(
     note_id: str,
     template: str = "minimal",
@@ -515,47 +526,56 @@ def generate_cards(
     overrides: Optional[Dict[str, Any]] = None,
     preset: str = "portrait",
     image_format: str = "png",
+    *,
+    instagram_caption: Optional[str] = None,
 ) -> tuple[str, str]:
     cleanup_expired_exports()
+    for_instagram = instagram_caption is not None
+    if for_instagram:
+        preset, image_format = "portrait", "jpeg"
     if preset not in CARD_PRESETS:
         raise ExportValidationError("지원하지 않는 이미지 카드 크기입니다.")
     if image_format not in {"png", "jpeg"}:
         raise ExportValidationError("이미지 카드 형식은 png 또는 jpeg만 지원합니다.")
     bundle = build_export_bundle(note_id, photo_source, selected_photo_ids, cover_photo_id, overrides)
-    html = render_cards_html(bundle.snapshot, _renderable_photos(bundle.selected_assets), template, preset)
+    assets = bundle.selected_assets[:5] if for_instagram else bundle.selected_assets
+    if for_instagram and not assets:
+        raise ExportValidationError("인스타그램 게시물에 사용할 사진을 한 장 이상 선택해주세요.")
+    snapshot = _instagram_card_snapshot(bundle.snapshot) if for_instagram else bundle.snapshot
+    html = render_cards_html(snapshot, _renderable_photos(assets), template, preset, for_instagram=for_instagram)
     stem = safe_file_stem(bundle.snapshot["title"])
-    card_dir = os.path.join(EXPORTS_DIR, "cards", f"{stem}_{uuid.uuid4().hex[:8]}")
-    os.makedirs(card_dir, exist_ok=True)
     width, height = CARD_PRESETS[preset]
-    try:
-        _run_renderer("cards", html, card_dir, str(width), str(height), image_format)
-    except ExportDependencyError as puppeteer_error:
+    cards_root = os.path.join(EXPORTS_DIR, "cards")
+    suffix = "instagram" if for_instagram else "image_cards"
+    archive = os.path.join(cards_root, f"{stem}_{suffix}_{uuid.uuid4().hex[:8]}.zip")
+    with tempfile.TemporaryDirectory(prefix="render-", dir=cards_root) as card_dir:
         try:
-            from services.export_fallback import render_cards_fallback
+            _run_renderer("cards", html, card_dir, str(width), str(height), image_format)
+        except ExportDependencyError as puppeteer_error:
+            try:
+                from services.export_fallback import render_cards_fallback
 
-            render_cards_fallback(
-                bundle.snapshot,
-                bundle.selected_assets,
-                card_dir,
-                width,
-                height,
-                image_format,
-            )
-        except Exception as fallback_error:
-            raise ExportDependencyError(
-                f"Puppeteer와 이미지 카드 대체 렌더러가 모두 실패했습니다. "
-                f"Puppeteer: {puppeteer_error}; fallback: {fallback_error}"
-            ) from fallback_error
+                # Do not package files from a partially completed Chromium render.
+                for partial in Path(card_dir).glob("card-*.*"):
+                    partial.unlink()
+                render_cards_fallback(
+                    snapshot, assets, card_dir, width, height, image_format, for_instagram=for_instagram,
+                )
+            except Exception as fallback_error:
+                raise ExportDependencyError(
+                    f"Puppeteer와 이미지 카드 대체 렌더러가 모두 실패했습니다. "
+                    f"Puppeteer: {puppeteer_error}; fallback: {fallback_error}"
+                ) from fallback_error
 
-    card_paths = sorted(Path(card_dir).glob(f"card-*.{'jpg' if image_format == 'jpeg' else 'png'}"))
-    if not card_paths:
-        raise ExportDependencyError("이미지 카드가 생성되지 않았습니다.")
-    archive = os.path.join(EXPORTS_DIR, "cards", f"{stem}_cards_{uuid.uuid4().hex[:8]}.zip")
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
-        for path in card_paths:
-            zf.write(path, arcname=path.name)
-    shutil.rmtree(card_dir, ignore_errors=True)
-    return archive, f"{stem}_image_cards.zip"
+        card_paths = sorted(Path(card_dir).glob(f"card-*.{'jpg' if image_format == 'jpeg' else 'png'}"))
+        if not card_paths or (for_instagram and len(card_paths) != len(INSTAGRAM_CARD_NAMES)):
+            raise ExportDependencyError("이미지 카드가 정상적으로 생성되지 않았습니다.")
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+            for index, path in enumerate(card_paths):
+                zf.write(path, arcname=INSTAGRAM_CARD_NAMES[index] if for_instagram else path.name)
+            if instagram_caption is not None:
+                zf.writestr("caption.txt", instagram_caption.encode("utf-8"))
+    return archive, f"{stem}_{suffix}.zip"
 
 
 def _font_path() -> Optional[str]:

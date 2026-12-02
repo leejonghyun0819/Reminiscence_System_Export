@@ -3,6 +3,7 @@ import { Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View 
 
 import { memoryColors } from '../../constants/memoryTheme';
 import { resolveBackendMediaUrl } from '../../config/api';
+import { INSTAGRAM_PHOTO_LIMIT, instagramCoverTitle } from './instagram';
 import {
     CardPreset,
     ExportKind,
@@ -19,6 +20,7 @@ interface Props {
     onChange: (next: ExportOptions) => void;
     onPhotoSourceChange: (source: ExportPhotoSource) => void;
     mobile?: boolean;
+    children?: React.ReactNode;
 }
 
 const PHOTO_SOURCE_OPTIONS: Array<{ id: ExportPhotoSource; label: string }> = [
@@ -42,7 +44,11 @@ export function ExportPreview({
     onChange,
     onPhotoSourceChange,
     mobile = false,
+    children,
 }: Props) {
+    const isInstagram = kind === 'instagram';
+    const isCard = kind === 'cards' || isInstagram;
+    const coverTitle = isInstagram ? instagramCoverTitle(options.overrides.title) : options.overrides.title;
     const selected = new Set(options.selectedPhotoIds);
     const coverPhoto = preview.availablePhotos.find((photo) => photo.id === options.coverPhotoId);
 
@@ -56,6 +62,7 @@ export function ExportPreview({
             if (next.size === 1) return;
             next.delete(photoId);
         } else {
+            if (isInstagram && next.size >= INSTAGRAM_PHOTO_LIMIT) return;
             next.add(photoId);
         }
         const ids = Array.from(next);
@@ -71,30 +78,41 @@ export function ExportPreview({
     return (
         <View style={[styles.layout, mobile && styles.layoutMobile]}>
             <View style={[styles.visualPreview, mobile && styles.visualPreviewMobile]}>
-                <View style={[styles.bookPreview, kind === 'cards' && styles.cardPreview]}>
+                <View style={[styles.bookPreview, isCard && styles.cardPreview]}>
                     {coverPhoto ? (
-                        <Image source={{ uri: resolveBackendMediaUrl(coverPhoto.url) }} style={styles.coverImage} />
+                        <Image source={{ uri: resolveBackendMediaUrl(coverPhoto.url) }} style={[styles.coverImage, isInstagram && styles.instagramCoverImage]} />
                     ) : (
                         <View style={[styles.coverImage, styles.coverFallback]}>
                             <Text style={styles.coverFallbackText}>사진을 선택해주세요</Text>
                         </View>
                     )}
-                    <View style={styles.previewCopy}>
-                        <Text style={styles.previewEyebrow}>
-                            {kind === 'cards' ? 'IMAGE CARD' : 'MEMORY BOOK'}
+                    <View style={[styles.previewCopy, isInstagram && styles.instagramCoverCopy]}>
+                        <Text style={[styles.previewEyebrow, isInstagram && styles.instagramCoverText]}>
+                            {isInstagram ? 'INSTAGRAM · 01' : isCard ? 'IMAGE CARD' : 'MEMORY BOOK'}
                         </Text>
-                        <Text style={styles.previewTitle} numberOfLines={3}>
-                            {options.overrides.title || '제목 없는 추억'}
+                        <Text style={[styles.previewTitle, isInstagram && styles.instagramCoverText]} numberOfLines={3}>
+                            {coverTitle || '제목 없는 추억'}
                         </Text>
-                        <Text style={styles.previewMeta} numberOfLines={2}>
-                            {`${preview.yearEstimate || '시기 미정'} · ${preview.location || '장소 미정'}`}
-                        </Text>
+                        {!isInstagram ? (
+                            <Text style={styles.previewMeta} numberOfLines={2}>
+                                {`${preview.yearEstimate || '시기 미정'} · ${preview.location || '장소 미정'}`}
+                            </Text>
+                        ) : null}
                     </View>
                 </View>
-                <Text style={styles.previewHelp}>대표 사진과 최종 제목이 표지에 적용됩니다.</Text>
+                <Text style={styles.previewHelp}>
+                    {isInstagram ? '표지 미리보기 · 1080 × 1350 JPG' : '대표 사진과 최종 제목이 표지에 적용됩니다.'}
+                </Text>
             </View>
 
             <View style={styles.controls}>
+                {isInstagram ? (
+                    <View style={styles.controlSection}>
+                        <Text style={styles.sectionTitle}>인스타그램 게시물 4장</Text>
+                        <Text style={styles.helperText}>표지 → 그날의 장면 → 나의 기억 → 지금의 회고</Text>
+                        <Text style={styles.helperText}>ZIP을 푼 뒤 JPG를 번호 순서대로 선택하고 캡션을 붙여넣으세요. 인스타그램에 자동 게시하지 않습니다.</Text>
+                    </View>
+                ) : null}
                 <View style={styles.controlSection}>
                     <Text style={styles.sectionTitle}>사진 종류</Text>
                     <View style={styles.chipRow}>
@@ -122,6 +140,11 @@ export function ExportPreview({
 
                 <View style={styles.controlSection}>
                     <Text style={styles.sectionTitle}>{`사용할 사진 · ${options.selectedPhotoIds.length}장`}</Text>
+                    {isInstagram ? (
+                        <Text style={styles.helperText}>
+                            {preview.availablePhotos.length ? `대표 사진이 1번으로 오며, 최대 ${INSTAGRAM_PHOTO_LIMIT}장까지 선택할 수 있어요.` : '게시물에 사용할 사진이 없습니다.'}
+                        </Text>
+                    ) : null}
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photoStrip}>
                         {preview.availablePhotos.map((photo) => {
                             const isSelected = selected.has(photo.id);
@@ -129,8 +152,13 @@ export function ExportPreview({
                             return (
                                 <View key={photo.id} style={styles.photoItemWrap}>
                                     <TouchableOpacity
-                                        style={[styles.photoItem, isSelected && styles.photoItemSelected]}
+                                        style={[
+                                            styles.photoItem,
+                                            isSelected && styles.photoItemSelected,
+                                            isInstagram && !isSelected && selected.size >= INSTAGRAM_PHOTO_LIMIT && styles.photoItemAtLimit,
+                                        ]}
                                         onPress={() => togglePhoto(photo.id)}
+                                        disabled={isInstagram && !isSelected && selected.size >= INSTAGRAM_PHOTO_LIMIT}
                                     >
                                         <Image
                                             source={{ uri: resolveBackendMediaUrl(photo.url) }}
@@ -138,7 +166,7 @@ export function ExportPreview({
                                         />
                                         <Text style={styles.photoKind}>{photo.kind === 'enhanced' ? '개선본' : '원본'}</Text>
                                         <Text style={[styles.check, isSelected && styles.checkSelected]}>
-                                            {isSelected ? '✓' : ''}
+                                            {isSelected ? (isInstagram ? options.selectedPhotoIds.indexOf(photo.id) + 1 : '✓') : ''}
                                         </Text>
                                     </TouchableOpacity>
                                     {isSelected ? (
@@ -223,10 +251,14 @@ export function ExportPreview({
                     </View>
                 ) : null}
 
+                {children}
+
                 <View style={styles.controlSection}>
                     <Text style={styles.sectionTitle}>내보내기용 글 확인</Text>
-                    <Text style={styles.helperText}>여기서 다듬은 글은 원본 추억 노트와 데이터베이스를 변경하지 않습니다.</Text>
-                    {TEXT_FIELDS.map((field) => (
+                    <Text style={styles.helperText}>
+                        {isInstagram ? '카드에 맞게 글을 줄여 표시합니다. 시기·장소와 기억나지 않는 것 항목은 자동으로 넣지 않으며 원본 노트도 변경하지 않습니다.' : '여기서 다듬은 글은 원본 추억 노트와 데이터베이스를 변경하지 않습니다.'}
+                    </Text>
+                    {TEXT_FIELDS.filter((field) => !isInstagram || field.key !== 'unremembered').map((field) => (
                         <View key={field.key} style={styles.fieldGroup}>
                             <Text style={styles.fieldLabel}>{field.label}</Text>
                             <TextInput
@@ -260,6 +292,9 @@ const styles = StyleSheet.create({
     },
     cardPreview: { aspectRatio: 0.8 },
     coverImage: { width: '100%', height: '58%', backgroundColor: '#e8eef3' },
+    instagramCoverImage: { height: '100%' },
+    instagramCoverCopy: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15,23,42,.76)' },
+    instagramCoverText: { color: '#fff' },
     coverFallback: { alignItems: 'center', justifyContent: 'center' },
     coverFallbackText: { color: memoryColors.textMuted, fontSize: 13 },
     previewCopy: { padding: 22, gap: 10 },
@@ -288,6 +323,7 @@ const styles = StyleSheet.create({
     photoItemWrap: { width: 122, gap: 7 },
     photoItem: { height: 112, borderRadius: 12, borderWidth: 2, borderColor: 'transparent', overflow: 'hidden' },
     photoItemSelected: { borderColor: memoryColors.brand },
+    photoItemAtLimit: { opacity: 0.55 },
     photoThumb: { width: '100%', height: '100%' },
     photoKind: { position: 'absolute', left: 6, bottom: 6, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 999, color: '#fff', backgroundColor: 'rgba(15,23,42,.72)', fontSize: 10, fontWeight: '800' },
     check: { position: 'absolute', right: 6, top: 6, width: 24, height: 24, borderRadius: 12, textAlign: 'center', lineHeight: 22, backgroundColor: 'rgba(255,255,255,.86)', color: '#fff', fontWeight: '900' },

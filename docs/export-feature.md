@@ -6,6 +6,7 @@
 
 - PDF 추억책
 - 이미지 카드 묶음(PNG/JPG ZIP)
+- 인스타그램 게시물(세로 JPG 4장과 캡션 TXT를 담은 ZIP)
 - 읽기 전용 웹 공유 링크
 - MP4 슬라이드쇼
 - 원본 데이터 전체 백업 ZIP
@@ -82,6 +83,7 @@ EXPO_PUBLIC_SHARE_BASE_URL=https://example.com
 | `GET` | `/api/export/preview/{memory_id}` | 정규화한 노트와 선택 가능한 사진 |
 | `POST` | `/api/export/pdf/{memory_id}` | PDF 추억책 |
 | `POST` | `/api/export/cards/{memory_id}` | 이미지 카드 ZIP |
+| `POST` | `/api/export/instagram/{memory_id}` | 인스타그램 게시물 ZIP |
 | `POST` | `/api/export/video/{memory_id}` | MP4 슬라이드쇼 |
 | `POST` | `/api/export/zip/{memory_id}` | 전체 백업 ZIP |
 | `POST` | `/api/share/{memory_id}` | 공유 링크 생성 |
@@ -104,6 +106,22 @@ EXPO_PUBLIC_SHARE_BASE_URL=https://example.com
 PDF와 이미지 카드는 `backend/services/export_templates.py`의 공통 섹션
 구조(Cover, Scene, Memory, Unremembered, Reflection)를 재사용합니다.
 카드 프리셋은 1080×1350, 1080×1080, 1920×1080입니다.
+
+## 인스타그램 게시물 만들기
+
+완성된 노트에서 **내보내기 → 공유하기 → 인스타그램 게시물**을 선택합니다.
+대표 사진과 사용할 사진(1~5장)을 고르고, 카드 제목·본문과 노트에서 가져온
+캡션 초안을 확인합니다. `caption`은 최대 2,200자이며 게시용으로만 쓰입니다.
+
+ZIP에는 1080×1350 JPG 4장(`01-cover.jpg`, `02-scene.jpg`, `03-memory.jpg`,
+`04-reflection.jpg`)과 UTF-8 `caption.txt`가 들어갑니다. 압축을 풀고
+JPG를 번호 순서대로 선택한 뒤 캡션을 붙여넣어 직접 올리면 됩니다.
+모바일에서는 공유 시트로 ZIP을 저장한 뒤, 압축을 풀어 JPG를 사진 보관함에
+저장합니다. 인스타그램 계정 연결이나 자동 게시 기능은 포함하지 않습니다.
+
+표지에 시기·장소를 자동으로 덧붙이지 않고, '기억나지 않는 것' 섹션은
+게시물에서 제외합니다. 사용자가 선택한 사진과 글은 게시 전에 직접 확인해주세요.
+기존 이미지 카드·PDF 내보내기와 원본 노트는 그대로 유지됩니다.
 
 ## 파일 보관과 정리
 
