@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import tempfile
@@ -160,6 +161,43 @@ class ExportServiceTest(unittest.TestCase):
         self.assertEqual(disabled.status_code, 200)
         self.assertEqual(self.client.get(f"/api/share/{share_id}").status_code, 404)
 
+    def test_instagram_archive_is_portrait_jpeg_and_keeps_edited_caption(self):
+        caption = "그날의 폭포\n\n물소리를 아직도 기억합니다.\n#추억노트"
+        with patch.object(export_service, "_run_renderer", side_effect=ExportDependencyError("test fallback")):
+            response = self.client.post(
+                "/api/export/instagram/generated-note-1",
+                json={"caption": caption, "preset": "landscape", "imageFormat": "png", "overrides": {"title": "게시물 전용 제목"}},
+            )
+        self.assertEqual(response.status_code, 200, response.text if not response.is_success else "")
+        self.assertEqual(response.headers["content-type"], "application/zip")
+        self.assertIn("_instagram.zip", response.headers["content-disposition"])
+        names = ["01-cover.jpg", "02-scene.jpg", "03-memory.jpg", "04-reflection.jpg"]
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            self.assertEqual(archive.namelist(), [*names, "caption.txt"])
+            for name in names:
+                with Image.open(io.BytesIO(archive.read(name))) as image:
+                    self.assertEqual(image.format, "JPEG")
+                    self.assertEqual(image.size, (1080, 1350))
+                    self.assertFalse(image.getexif())
+            self.assertEqual(archive.read("caption.txt").decode("utf-8"), caption)
+        self.assertEqual(export_service.export_preview("generated-note-1")["title"], "푸른 폭포를 걷던 날")
+
+    def test_instagram_rejects_overlong_caption_and_missing_photo_selection(self):
+        endpoint = "/api/export/instagram/generated-note-1"
+        self.assertEqual(self.client.post(endpoint, json={"caption": "가" * 2201}).status_code, 422)
+        self.assertEqual(self.client.post(endpoint, json={"selectedPhotoIds": []}).status_code, 400)
+
+    def test_instagram_template_omits_cover_metadata_and_unremembered_section(self):
+        bundle = export_service.build_export_bundle("generated-note-1")
+        html = export_service.render_cards_html(bundle.snapshot, [], for_instagram=True)
+        self.assertEqual(html.count('<section class="export-card'), 4)
+        self.assertNotIn("제주", html)
+        self.assertNotIn("2010년", html)
+        self.assertNotIn("함께 간 식당 이름", html)
+        standard_html = export_service.render_cards_html(bundle.snapshot, [])
+        self.assertEqual(standard_html.count('<section class="export-card'), 5)
+        self.assertIn("함께 간 식당 이름", standard_html)
+
     def test_zip_contains_portable_note_and_available_assets(self):
         with patch.object(export_service, "generate_pdf", side_effect=ExportDependencyError("renderer missing")):
             output, _ = export_service.generate_zip("generated-note-1")
@@ -184,6 +222,10 @@ class ExportServiceTest(unittest.TestCase):
         with zipfile.ZipFile(cards_path) as archive:
             cards = [name for name in archive.namelist() if name.endswith(".png")]
         self.assertEqual(len(cards), 5)
+
+        instagram_path, _ = export_service.generate_cards("generated-note-1", instagram_caption="테스트 캡션")
+        with zipfile.ZipFile(instagram_path) as archive:
+            self.assertEqual(archive.namelist(), [*export_service.INSTAGRAM_CARD_NAMES, "caption.txt"])
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg is required for the video integration test")
     def test_ffmpeg_generates_playable_slideshow(self):

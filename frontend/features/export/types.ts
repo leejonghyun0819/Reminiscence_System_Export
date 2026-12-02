@@ -1,4 +1,4 @@
-export type ExportKind = 'pdf' | 'cards' | 'share' | 'video' | 'zip';
+export type ExportKind = 'pdf' | 'cards' | 'instagram' | 'share' | 'video' | 'zip';
 export type ExportTemplate = 'minimal' | 'photo_essay';
 export type ExportPhotoSource = 'preferred' | 'original' | 'enhanced' | 'current';
 export type CardPreset = 'portrait' | 'square' | 'landscape';
@@ -46,6 +46,7 @@ export interface ExportOptions {
     preset?: CardPreset;
     imageFormat?: 'png' | 'jpeg';
     includeAudio?: boolean;
+    caption?: string;
 }
 
 export interface ShareCreateResponse {

@@ -141,12 +141,18 @@ def render_cards_html(
     photos: List[Dict[str, Any]],
     template: str = "minimal",
     preset: str = "portrait",
+    *,
+    for_instagram: bool = False,
 ) -> str:
     template = template if template in TEMPLATE_LABELS else "minimal"
     width, height = CARD_PRESETS.get(preset, CARD_PRESETS["portrait"])
     cover = photos[0] if photos else None
     scene_photo = photos[1] if len(photos) > 1 else cover
     memory_photos = photos[2:5] or photos[:3]
+    cover_meta = "" if for_instagram else (
+        f'<div class="cover-meta">{_text(snapshot.get("yearEstimate"), "시기 미정")} · '
+        f'{_text(snapshot.get("location"), "장소 미정")}</div>'
+    )
 
     cards = [
         f"""<section class="export-card cover-card">
@@ -154,7 +160,7 @@ def render_cards_html(
           <div class="card-gradient"></div>
           <div class="card-cover-copy"><div class="eyebrow light">Reminiscence Note</div>
           <h1>{_text(snapshot.get('title'), '제목 없는 추억')}</h1>
-          <div class="cover-meta">{_text(snapshot.get('yearEstimate'), '시기 미정')} · {_text(snapshot.get('location'), '장소 미정')}</div></div>
+          {cover_meta}</div>
         </section>""",
         f"""<section class="export-card split-card"><div class="card-copy"><div class="section-tag">그날의 장면</div>
           <h2>그날의 장면</h2><p>{_text(_shorten(snapshot.get('sceneDescription'), 620), '아직 기록하지 않은 부분입니다.')}</p></div>
@@ -162,12 +168,13 @@ def render_cards_html(
         f"""<section class="export-card memory-card"><div class="card-copy wide"><div class="section-tag">나의 기억</div>
           <h2>마음에 남은 기억</h2><p>{_text(_shorten(snapshot.get('remembered'), 700), '아직 기록하지 않은 부분입니다.')}</p></div>
           <div class="card-collage">{_gallery(memory_photos, 3)}</div></section>""",
-        f"""<section class="export-card quiet-card"><div class="card-copy centered"><div class="section-tag">기억의 빈자리</div>
-          <h2>기억나지 않는 것</h2><p>{_text(_shorten(snapshot.get('unremembered'), 620), '기억나지 않는 부분도 이 기록의 한 조각입니다.')}</p></div></section>""",
         f"""<section class="export-card reflection-card"><div class="reflection-photo">{_image(cover)}</div>
           <div class="reflection-copy"><div class="section-tag">지금 다시 바라보니</div><p>{_text(_shorten(snapshot.get('reflection'), 620), '사진을 다시 바라보며 떠오른 마음을 기록해 보세요.')}</p>
           <div class="signature">{_text(snapshot.get('title'))}</div></div></section>""",
     ]
+    if not for_instagram:
+        cards.insert(3, f"""<section class="export-card quiet-card"><div class="card-copy centered"><div class="section-tag">기억의 빈자리</div>
+          <h2>기억나지 않는 것</h2><p>{_text(_shorten(snapshot.get('unremembered'), 620), '기억나지 않는 부분도 이 기록의 한 조각입니다.')}</p></div></section>""")
 
     return f"""<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
 {_base_css(template)}
